@@ -288,13 +288,23 @@ in
       # Le numéro de `rcN` n'est pas stable : sur ces SoC le CEC HDMI peut
       # occuper rc0. On choisit le premier device dont les protocoles
       # mentionnent celui qu'on veut, jamais par numéro.
+      # Le device rc n'existe pas encore quand l'unité démarre : `after =
+      # systemd-udev-settle` est un no-op sur systemd 260 et une passe unique
+      # laisse la keymap non chargée (mesuré sur la Transpeed le 2026-11-19 :
+      # service « succès » à 12:03:22, `rc0` encore en protocole `lirc`). On
+      # attend le device au lieu de supposer son ordre d'apparition — même
+      # boucle que le profil historique.
       script = ''
         dev=""
-        for d in /sys/class/rc/rc*; do
-          [ -e "$d/protocols" ] || continue
-          for p in ${lib.concatStringsSep " " cfg.protocols}; do
-            if grep -qw "$p" "$d/protocols"; then dev=$(basename "$d"); break 2; fi
+        for _ in $(seq 1 30); do
+          for d in /sys/class/rc/rc*; do
+            [ -e "$d/protocols" ] || continue
+            for p in ${lib.concatStringsSep " " cfg.protocols}; do
+              if grep -qw "$p" "$d/protocols"; then dev=$(basename "$d"); break 3; fi
+            done
           done
+          [ -n "$dev" ] && break
+          sleep 1
         done
         if [ -z "$dev" ]; then
           echo "ir-keymap: aucun récepteur IR (nœud DT absent ou désactivé ?)" >&2
