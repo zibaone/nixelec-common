@@ -75,10 +75,31 @@ let
     fi
   '';
 
+  # État lecture/pause de Kodi via JSON-RPC TCP (port 9090). Le webserver
+  # HTTP (8080) exige une authentification, pas le canal TCP legacy. Deux
+  # requêtes par rafraîchissement, sans état interne : Kodi peut démarrer
+  # après l'afficheur ou redémarrer sans que la dalle reste figée.
+  playbackCheck = lib.optionalString cfg.clock.playback.enable ''
+    players=$(printf '%s' '{"jsonrpc":"2.0","method":"Player.GetActivePlayers","id":1}' \
+      | timeout 2 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null)
+    playerid=$(printf '%s' "$players" | sed -n 's/.*"playerid":\([0-9][0-9]*\).*/\1/p' | head -1)
+    if [ -n "$playerid" ]; then
+      speed=$(printf '%s' '{"jsonrpc":"2.0","method":"Player.GetProperties","params":{"playerid":'"$playerid"',"properties":["speed"]},"id":2}' \
+        | timeout 2 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null \
+        | sed -n 's/.*"speed":\(-\{0,1\}[0-9][0-9]*\).*/\1/p' | head -1)
+      case "$speed" in
+        0) [ -n "${cfg.clock.playback.pauseIcon}" ] && active="$active ${cfg.clock.playback.pauseIcon}" ;;
+        "") ;;
+        *) [ -n "${cfg.clock.playback.playIcon}" ] && active="$active ${cfg.clock.playback.playIcon}" ;;
+      esac
+    fi
+  '';
+
   statusScript = ''
     active="${lib.concatStringsSep " " cfg.icons}"
     ${ethCheck}
     ${wifiCheck}
+    ${playbackCheck}
     set -- show --text ${lib.escapeShellArg cfg.text}
     ${iconCase}
     ${fd6xx}/bin/fd6xx ${lib.escapeShellArgs transportArgs} "$@" \
@@ -94,6 +115,7 @@ let
       active="${lib.concatStringsSep " " cfg.icons}"
       ${ethCheck}
       ${wifiCheck}
+      ${playbackCheck}
       ${lib.optionalString (cfg.clock.colonIcon != null) ''
         case "$(date +%S)" in
           *[02468]) active="$active ${cfg.clock.colonIcon}" ;;
@@ -307,6 +329,34 @@ in
         '';
       };
 
+      playback = {
+        enable = lib.mkEnableOption "icône lecture/pause pilotée par Kodi (JSON-RPC TCP)";
+
+        host = lib.mkOption {
+          type = lib.types.str;
+          default = "127.0.0.1";
+          description = "Hôte du canal JSON-RPC TCP de Kodi.";
+        };
+
+        port = lib.mkOption {
+          type = lib.types.port;
+          default = 9090;
+          description = "Port du canal JSON-RPC TCP de Kodi (9090 par défaut).";
+        };
+
+        playIcon = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = "play";
+          description = "Icône allumée pendant la lecture, ou null pour ne pas la piloter.";
+        };
+
+        pauseIcon = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = "pause";
+          description = "Icône allumée en pause, ou null pour ne pas la piloter.";
+        };
+      };
+
       interval = lib.mkOption {
         type = lib.types.str;
         default = "1s";
@@ -365,6 +415,22 @@ in
         assertion =
           !cfg.clock.enable || cfg.clock.colonIcon == null || !(lib.elem cfg.clock.colonIcon cfg.icons);
         message = "nixelec.frontPanel.clock.colonIcon : ne pas mettre la colonne dans icons, elle clignote.";
+      }
+      {
+        assertion =
+          !cfg.clock.enable
+          || !cfg.clock.playback.enable
+          || cfg.clock.playback.playIcon == null
+          || builtins.hasAttr cfg.clock.playback.playIcon cfg.layout.icons;
+        message = "nixelec.frontPanel.clock.playback.playIcon : icône absente de layout.icons.";
+      }
+      {
+        assertion =
+          !cfg.clock.enable
+          || !cfg.clock.playback.enable
+          || cfg.clock.playback.pauseIcon == null
+          || builtins.hasAttr cfg.clock.playback.pauseIcon cfg.layout.icons;
+        message = "nixelec.frontPanel.clock.playback.pauseIcon : icône absente de layout.icons.";
       }
     ];
 
