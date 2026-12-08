@@ -81,11 +81,11 @@ let
   # après l'afficheur ou redémarrer sans que la dalle reste figée.
   playbackCheck = lib.optionalString cfg.clock.playback.enable ''
     players=$(printf '%s' '{"jsonrpc":"2.0","method":"Player.GetActivePlayers","id":1}' \
-      | timeout 2 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null)
+      | timeout 1 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null || true)
     playerid=$(printf '%s' "$players" | sed -n 's/.*"playerid":\([0-9][0-9]*\).*/\1/p' | head -1)
     if [ -n "$playerid" ]; then
       speed=$(printf '%s' '{"jsonrpc":"2.0","method":"Player.GetProperties","params":{"playerid":'"$playerid"',"properties":["speed"]},"id":2}' \
-        | timeout 2 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null \
+        | timeout 1 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null \
         | sed -n 's/.*"speed":\(-\{0,1\}[0-9][0-9]*\).*/\1/p' | head -1)
       case "$speed" in
         0) [ -n "${cfg.clock.playback.pauseIcon}" ] && active="$active ${cfg.clock.playback.pauseIcon}" ;;
