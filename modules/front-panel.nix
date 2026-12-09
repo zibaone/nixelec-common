@@ -95,6 +95,22 @@ let
     fi
   '';
 
+  # Attente de Kodi avant de démarrer l'horloge : sonde son canal JSON-RPC
+  # TCP (Kodi n'envoie pas d'event systemd). Sort en 0 même après le timeout :
+  # l'heure doit s'afficher même si Kodi est en panne.
+  kodiWait = pkgs.writeShellScript "front-panel-clock-wait-kodi" ''
+    for _ in $(${pkgs.coreutils}/bin/seq 1 60); do
+      if printf '%s' '{"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1}' \
+        | ${pkgs.coreutils}/bin/timeout 1 ${pkgs.netcat}/bin/nc ${cfg.clock.playback.host} ${toString cfg.clock.playback.port} 2>/dev/null \
+        | ${pkgs.gnugrep}/bin/grep -q pong; then
+        exit 0
+      fi
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    echo "front-panel: Kodi n'a pas repondu en 60 s, affichage de l'heure" >&2
+    exit 0
+  '';
+
   statusScript = ''
     active="${lib.concatStringsSep " " cfg.icons}"
     ${ethCheck}
@@ -340,6 +356,16 @@ in
         '';
       };
 
+      waitForKodi = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Attendre que Kodi réponde sur son canal JSON-RPC TCP avant de
+          démarrer l'horloge. Remplace un délai fixe par un déclencheur réel :
+          l'heure s'affiche dès que Kodi est prêt, pas après N secondes.
+        '';
+      };
+
       playback = {
         enable = lib.mkEnableOption "icône lecture/pause pilotée par Kodi (JSON-RPC TCP)";
 
@@ -390,6 +416,16 @@ in
           HDMI), qui éteint la dalle alors que le service est déjà terminé.
         '';
       };
+    };
+
+    offOnShutdown = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Afficher « off » sur la dalle à l'arrêt (service rattaché à
+        `shutdown.target`). Le service d'affichage n'a pas d'ExecStop : un
+        arrêt laisse sinon l'heure figée jusqu'à la coupure.
+      '';
     };
   };
 
@@ -506,8 +542,10 @@ in
         Type = "simple";
         Restart = "always";
         RestartSec = "2s";
-      } // lib.optionalAttrs (cfg.clock.delay != "0s") {
-        ExecStartPre = "${pkgs.coreutils}/bin/sleep ${cfg.clock.delay}";
+      } // lib.optionalAttrs (cfg.clock.waitForKodi || cfg.clock.delay != "0s") {
+        ExecStartPre =
+          lib.optional cfg.clock.waitForKodi "${kodiWait}"
+          ++ lib.optional (cfg.clock.delay != "0s") "${pkgs.coreutils}/bin/sleep ${cfg.clock.delay}";
       };
       script = clockScript;
     };
@@ -521,6 +559,16 @@ in
         Type = "oneshot";
         ExecStartPre = "${pkgs.coreutils}/bin/sleep ${cfg.reinit.delay}";
         ExecStart = "${pkgs.systemd}/bin/systemctl --no-block restart front-panel.service";
+      };
+    };
+
+    systemd.services.front-panel-off = lib.mkIf cfg.offOnShutdown {
+      description = "Éteint l'afficheur façade à l'arrêt";
+      wantedBy = [ "shutdown.target" ];
+      before = [ "shutdown.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${fd6xx}/bin/fd6xx ${lib.escapeShellArgs transportArgs} show --text off";
       };
     };
 
