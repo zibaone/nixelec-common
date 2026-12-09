@@ -564,8 +564,10 @@ in
 
     systemd.services.front-panel-off = lib.mkIf cfg.offOnShutdown {
       description = "Éteint l'afficheur façade à l'arrêt";
-      wantedBy = [ "shutdown.target" ];
-      before = [ "shutdown.target" ];
+      # `shutdown.target` n'est atteint qu'au poweroff/halt ; un reboot passe
+      # par `reboot.target`, d'où les deux cibles.
+      wantedBy = [ "shutdown.target" "reboot.target" ];
+      before = [ "shutdown.target" "reboot.target" ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${fd6xx}/bin/fd6xx ${lib.escapeShellArgs transportArgs} show --text off";
