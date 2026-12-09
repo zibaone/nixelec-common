@@ -568,6 +568,9 @@ in
       # par `reboot.target`, d'où les deux cibles.
       wantedBy = [ "shutdown.target" "reboot.target" ];
       before = [ "shutdown.target" "reboot.target" ];
+      # Sans DefaultDependencies=no, systemd ajoute Conflicts=shutdown.target
+      # et empêche le service d'être démarré par la cible d'arrêt.
+      unitConfig.DefaultDependencies = false;
       # Le clock réécrit l'heure chaque seconde : l'arrêter avant d'écrire
       # « off », sinon il écrase la dernière trame au shutdown.
       conflicts = [ "front-panel-clock.service" "front-panel-status.service" ];
