@@ -329,6 +329,17 @@ in
         '';
       };
 
+      delay = lib.mkOption {
+        type = lib.types.str;
+        default = "0s";
+        description = ''
+          Délai avant le premier rafraîchissement de l'horloge. Sur les cartes
+          dont le bring-up vidéo réinitialise le banc PIO, retarder l'horloge
+          laisse le texte de boot s'afficher et évite une course avec la
+          réinitialisation.
+        '';
+      };
+
       playback = {
         enable = lib.mkEnableOption "icône lecture/pause pilotée par Kodi (JSON-RPC TCP)";
 
@@ -363,6 +374,20 @@ in
         description = ''
           Période de la boucle. `1s` donne le clignotement à 1 Hz ; une valeur
           plus grande ralentit le clignotement sans arrêter l'heure.
+        '';
+      };
+    };
+
+    reinit = {
+      enable = lib.mkEnableOption "réinitialisation de l'afficheur après le bring-up vidéo";
+
+      delay = lib.mkOption {
+        type = lib.types.str;
+        default = "15s";
+        description = ''
+          Délai après le démarrage avant de relancer `front-panel`. Couvre la
+          réinitialisation du banc PIO par le bring-up vidéo (TCON/DE puis
+          HDMI), qui éteint la dalle alors que le service est déjà terminé.
         '';
       };
     };
@@ -481,8 +506,22 @@ in
         Type = "simple";
         Restart = "always";
         RestartSec = "2s";
+      } // lib.optionalAttrs (cfg.clock.delay != "0s") {
+        ExecStartPre = "${pkgs.coreutils}/bin/sleep ${cfg.clock.delay}";
       };
       script = clockScript;
+    };
+
+    systemd.services.front-panel-reinit = lib.mkIf cfg.reinit.enable {
+      description = "Réinitialise l'afficheur façade après le bring-up vidéo";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "front-panel.service" ];
+      wants = [ "front-panel.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStartPre = "${pkgs.coreutils}/bin/sleep ${cfg.reinit.delay}";
+        ExecStart = "${pkgs.systemd}/bin/systemctl --no-block restart front-panel.service";
+      };
     };
 
     systemd.services.front-panel-status = lib.mkIf (cfg.status.enable && !cfg.clock.enable) {
