@@ -568,6 +568,10 @@ in
       # par `reboot.target`, d'où les deux cibles.
       wantedBy = [ "shutdown.target" "reboot.target" ];
       before = [ "shutdown.target" "reboot.target" ];
+      # Le clock réécrit l'heure chaque seconde : l'arrêter avant d'écrire
+      # « off », sinon il écrase la dernière trame au shutdown.
+      conflicts = [ "front-panel-clock.service" "front-panel-status.service" ];
+      after = [ "front-panel-clock.service" "front-panel-status.service" ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${fd6xx}/bin/fd6xx ${lib.escapeShellArgs transportArgs} show --text off";
